@@ -1,0 +1,1214 @@
+<script>
+
+/* =========================================================
+   WHO AM I?
+   INTERNET / JIKAN API VERSION
+
+   Jikan API:
+   https://api.jikan.moe/v4
+
+   The game gets popular anime characters
+   from MyAnimeList data.
+========================================================= */
+
+const API = "https://api.jikan.moe/v4";
+
+
+/* =========================================================
+   GAME VARIABLES
+========================================================= */
+
+let current = 0;
+let totalQuestions = 20;
+
+let score = 0;
+let lives = 3;
+let streak = 0;
+
+let time = 20;
+let timer;
+
+let currentCharacter = null;
+
+let revealed = 1;
+let hintUsed = false;
+let questionFinished = false;
+
+
+/* =========================================================
+   DOM
+========================================================= */
+
+const scoreEl =
+    document.getElementById("score");
+
+const livesEl =
+    document.getElementById("lives");
+
+const streakEl =
+    document.getElementById("streak");
+
+const questionEl =
+    document.getElementById("questionNumber");
+
+const timeEl =
+    document.getElementById("time");
+
+const progressEl =
+    document.getElementById("progress");
+
+const difficultyEl =
+    document.getElementById("difficulty");
+
+const difficultyText =
+    document.getElementById("difficultyText");
+
+const clue1 =
+    document.getElementById("clue1");
+
+const clue2 =
+    document.getElementById("clue2");
+
+const clue3 =
+    document.getElementById("clue3");
+
+const clueBox2 =
+    document.getElementById("clueBox2");
+
+const clueBox3 =
+    document.getElementById("clueBox3");
+
+const answer =
+    document.getElementById("answer");
+
+const message =
+    document.getElementById("message");
+
+const timerBar =
+    document.getElementById("timerBar");
+
+const nextButton =
+    document.getElementById("nextButton");
+
+const hintButton =
+    document.getElementById("hintButton");
+
+const game =
+    document.getElementById("game");
+
+
+/* =========================================================
+   RANDOM NUMBER
+========================================================= */
+
+function randomNumber(min, max) {
+
+    return Math.floor(
+        Math.random() * (max - min + 1)
+    ) + min;
+
+}
+
+
+/* =========================================================
+   GET RANDOM POPULAR CHARACTER
+========================================================= */
+
+async function getRandomCharacter() {
+
+    /*
+       Jikan's top-character results are paginated.
+
+       Randomly selecting a page means we can pull
+       characters from a much larger pool instead of
+       always using the same characters.
+    */
+
+    const randomPage =
+        randomNumber(1, 10);
+
+
+    const response = await fetch(
+        `${API}/top/characters?page=${randomPage}`
+    );
+
+
+    if (!response.ok) {
+
+        throw new Error(
+            "Could not load characters."
+        );
+
+    }
+
+
+    const result =
+        await response.json();
+
+
+    if (
+        !result.data ||
+        result.data.length === 0
+    ) {
+
+        throw new Error(
+            "No characters found."
+        );
+
+    }
+
+
+    /*
+       Pick one character from this page.
+    */
+
+    const randomCharacter =
+        result.data[
+            randomNumber(
+                0,
+                result.data.length - 1
+            )
+        ];
+
+
+    /*
+       Now request the full character data.
+    */
+
+    const detailResponse =
+        await fetch(
+            `${API}/characters/${randomCharacter.mal_id}/full`
+        );
+
+
+    if (!detailResponse.ok) {
+
+        throw new Error(
+            "Could not load character details."
+        );
+
+    }
+
+
+    const detail =
+        await detailResponse.json();
+
+
+    return detail.data;
+
+}
+
+
+/* =========================================================
+   CREATE CLUES FROM INTERNET DATA
+========================================================= */
+
+function createClues(character) {
+
+    const clues = [];
+
+    const name =
+        character.name || "Unknown";
+
+
+    /* -----------------------------------------------------
+       CLUE 1 — Anime appearance
+    ----------------------------------------------------- */
+
+    if (
+        character.animeography &&
+        character.animeography.length > 0
+    ) {
+
+        const anime =
+            character.animeography[0];
+
+        if (
+            anime &&
+            anime.name
+        ) {
+
+            clues.push(
+                `I appear in an anime whose title is "${anime.name}".`
+            );
+
+        }
+
+    }
+
+
+    /* -----------------------------------------------------
+       CLUE 2 — Nickname
+    ----------------------------------------------------- */
+
+    if (
+        character.nicknames &&
+        character.nicknames.length > 0
+    ) {
+
+        const nickname =
+            character.nicknames[0];
+
+        clues.push(
+            `I have also been known by the nickname "${nickname}".`
+        );
+
+    }
+
+
+    /* -----------------------------------------------------
+       CLUE 3 — Biography
+    ----------------------------------------------------- */
+
+    if (
+        character.about &&
+        character.about.trim().length > 30
+    ) {
+
+        let biography =
+            character.about
+                .replace(/\r?\n/g, " ")
+                .trim();
+
+
+        /*
+           Avoid making the clue too long.
+        */
+
+        if (biography.length > 220) {
+
+            biography =
+                biography.substring(0, 220)
+                + "...";
+
+        }
+
+
+        /*
+           Remove some direct name references
+           when possible.
+        */
+
+        const regex =
+            new RegExp(
+                character.name,
+                "gi"
+            );
+
+
+        biography =
+            biography.replace(
+                regex,
+                "this character"
+            );
+
+
+        clues.push(
+            `According to the character's biography: ${biography}`
+        );
+
+    }
+
+
+    /* -----------------------------------------------------
+       FALLBACK CLUES
+    ----------------------------------------------------- */
+
+    if (clues.length === 0) {
+
+        clues.push(
+            "This is a character from a popular anime."
+        );
+
+    }
+
+    if (clues.length === 1) {
+
+        clues.push(
+            "This character has a detailed profile on MyAnimeList."
+        );
+
+    }
+
+    if (clues.length === 2) {
+
+        clues.push(
+            "This character is ranked among popular anime characters."
+        );
+
+    }
+
+
+    /*
+       Return exactly three clues.
+    */
+
+    return clues.slice(0, 3);
+
+}
+
+
+/* =========================================================
+   START GAME
+========================================================= */
+
+function startGame() {
+
+    current = 0;
+
+    score = 0;
+
+    lives = 3;
+
+    streak = 0;
+
+
+    scoreEl.textContent = "0";
+
+    streakEl.textContent = "0 🔥";
+
+
+    updateLives();
+
+
+    loadQuestion();
+
+}
+
+
+/* =========================================================
+   LOAD QUESTION
+========================================================= */
+
+async function loadQuestion() {
+
+    clearInterval(timer);
+
+
+    if (current >= totalQuestions) {
+
+        finishGame();
+
+        return;
+
+    }
+
+
+    revealed = 1;
+
+    hintUsed = false;
+
+    questionFinished = false;
+
+
+    questionEl.textContent =
+        `${current + 1}/${totalQuestions}`;
+
+
+    progressEl.style.width =
+        `${(current / totalQuestions) * 100}%`;
+
+
+    /* -----------------------------------------------------
+       DIFFICULTY
+    ----------------------------------------------------- */
+
+    let difficulty;
+
+    if (current < 5) {
+
+        difficulty = "EASY";
+
+    }
+
+    else if (current < 10) {
+
+        difficulty = "MEDIUM";
+
+    }
+
+    else if (current < 15) {
+
+        difficulty = "HARD";
+
+    }
+
+    else {
+
+        difficulty = "EXTREME";
+
+    }
+
+
+    difficultyEl.textContent =
+        `DIFFICULTY: ${difficulty}`;
+
+    difficultyText.textContent =
+        difficulty;
+
+
+    /* -----------------------------------------------------
+       LOADING SCREEN
+    ----------------------------------------------------- */
+
+    clue1.textContent =
+        "🌐 Searching the anime database...";
+
+    clue2.textContent =
+        "Loading another clue...";
+
+    clue3.textContent =
+        "Loading another clue...";
+
+
+    clueBox2.classList.add("locked");
+
+    clueBox3.classList.add("locked");
+
+
+    answer.value = "";
+
+    answer.disabled = true;
+
+    message.textContent =
+        "Finding a random popular character...";
+
+    message.className =
+        "message info";
+
+
+    nextButton.style.display =
+        "none";
+
+    hintButton.style.display =
+        "block";
+
+
+    try {
+
+        /*
+           INTERNET REQUEST
+        */
+
+        currentCharacter =
+            await getRandomCharacter();
+
+
+        /*
+           Generate clues.
+        */
+
+        const clues =
+            createClues(
+                currentCharacter
+            );
+
+
+        clue1.textContent =
+            clues[0];
+
+        clue2.textContent =
+            clues[1];
+
+        clue3.textContent =
+            clues[2];
+
+
+        /*
+           Enable answer box.
+        */
+
+        answer.disabled = false;
+
+        answer.focus();
+
+
+        message.textContent =
+            "";
+
+        message.className =
+            "message";
+
+
+        /*
+           Timer
+        */
+
+        time =
+            current >= 15
+                ? 15
+                : 20;
+
+
+        timeEl.textContent =
+            time;
+
+
+        timeEl.style.color =
+            "white";
+
+
+        timerBar.style.width =
+            "100%";
+
+
+        startTimer();
+
+    }
+
+    catch(error) {
+
+        console.error(error);
+
+
+        message.innerHTML =
+            `⚠️ Could not connect to the anime database.<br>
+             Check your internet connection and try again.`;
+
+        message.className =
+            "message wrong";
+
+
+        /*
+           Allow retry.
+        */
+
+        answer.disabled = true;
+
+        hintButton.style.display =
+            "none";
+
+        nextButton.style.display =
+            "block";
+
+        nextButton.textContent =
+            "RETRY →";
+
+    }
+
+}
+
+
+/* =========================================================
+   TIMER
+========================================================= */
+
+function startTimer() {
+
+    clearInterval(timer);
+
+
+    const maxTime =
+        current >= 15
+            ? 15
+            : 20;
+
+
+    timer =
+        setInterval(() => {
+
+            time--;
+
+            timeEl.textContent =
+                time;
+
+
+            timerBar.style.width =
+                `${(time / maxTime) * 100}%`;
+
+
+            if (time <= 5) {
+
+                timeEl.style.color =
+                    "#ff4f8b";
+
+            }
+
+
+            if (time <= 0) {
+
+                clearInterval(timer);
+
+                timeUp();
+
+            }
+
+        }, 1000);
+
+}
+
+
+/* =========================================================
+   GUESS
+========================================================= */
+
+function guess() {
+
+    if (
+        questionFinished ||
+        !currentCharacter
+    ) {
+
+        return;
+
+    }
+
+
+    const value =
+        normalize(answer.value);
+
+
+    if (!value) {
+
+        return;
+
+    }
+
+
+    const correct =
+        normalize(
+            currentCharacter.name
+        ) === value;
+
+
+    /*
+       Also allow nicknames.
+    */
+
+    const nicknameCorrect =
+        currentCharacter.nicknames &&
+        currentCharacter.nicknames.some(
+            nickname =>
+                normalize(nickname) === value
+        );
+
+
+    if (
+        correct ||
+        nicknameCorrect
+    ) {
+
+        correctAnswer();
+
+    }
+
+    else {
+
+        wrongAnswer();
+
+    }
+
+}
+
+
+/* =========================================================
+   NORMALIZE ANSWER
+========================================================= */
+
+function normalize(text) {
+
+    return text
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9 ]/g, "")
+        .replace(/\s+/g, " ");
+
+}
+
+
+/* =========================================================
+   CORRECT ANSWER
+========================================================= */
+
+function correctAnswer() {
+
+    clearInterval(timer);
+
+    questionFinished = true;
+
+    answer.disabled = true;
+
+    hintButton.style.display =
+        "none";
+
+    nextButton.style.display =
+        "block";
+
+
+    let points = 100;
+
+
+    /*
+       Early clue = bigger reward.
+    */
+
+    if (revealed === 1) {
+
+        points += 150;
+
+    }
+
+    else if (revealed === 2) {
+
+        points += 75;
+
+    }
+
+
+    /*
+       Time bonus.
+    */
+
+    points += time * 5;
+
+
+    /*
+       Streak bonus.
+    */
+
+    points += streak * 30;
+
+
+    /*
+       Hint penalty.
+    */
+
+    if (hintUsed) {
+
+        points -= 50;
+
+    }
+
+
+    if (points < 25) {
+
+        points = 25;
+
+    }
+
+
+    score += points;
+
+    streak++;
+
+
+    scoreEl.textContent =
+        score;
+
+    streakEl.textContent =
+        `${streak} 🔥`;
+
+
+    message.innerHTML =
+        `✓ CORRECT! <strong>${currentCharacter.name}</strong><br>
+         +${points} points`;
+
+    message.className =
+        "message correct";
+
+
+    revealAll();
+
+}
+
+
+/* =========================================================
+   WRONG ANSWER
+========================================================= */
+
+function wrongAnswer() {
+
+    lives--;
+
+    streak = 0;
+
+
+    updateLives();
+
+
+    streakEl.textContent =
+        "0 🔥";
+
+
+    game.classList.add("shake");
+
+
+    setTimeout(() => {
+
+        game.classList.remove("shake");
+
+    }, 400);
+
+
+    if (revealed === 1) {
+
+        revealed = 2;
+
+        clueBox2.classList.remove(
+            "locked"
+        );
+
+
+        message.textContent =
+            "❌ Wrong answer. Clue 2 unlocked.";
+
+        message.className =
+            "message wrong";
+
+    }
+
+    else if (revealed === 2) {
+
+        revealed = 3;
+
+        clueBox3.classList.remove(
+            "locked"
+        );
+
+
+        message.textContent =
+            "❌ Wrong answer. Final clue unlocked.";
+
+        message.className =
+            "message wrong";
+
+    }
+
+    else {
+
+        revealAnswer();
+
+    }
+
+
+    /*
+       No lives left.
+    */
+
+    if (lives <= 0) {
+
+        setTimeout(() => {
+
+            revealAnswer();
+
+        }, 500);
+
+    }
+
+}
+
+
+/* =========================================================
+   HINT
+========================================================= */
+
+function useHint() {
+
+    if (
+        questionFinished ||
+        hintUsed ||
+        !currentCharacter
+    ) {
+
+        return;
+
+    }
+
+
+    hintUsed = true;
+
+
+    score -= 50;
+
+
+    if (score < 0) {
+
+        score = 0;
+
+    }
+
+
+    scoreEl.textContent =
+        score;
+
+
+    const firstLetter =
+        currentCharacter.name
+            .charAt(0);
+
+
+    message.innerHTML =
+        `💡 Hint: the character's name starts with <strong>${firstLetter}</strong>.`;
+
+    message.className =
+        "message info";
+
+
+    hintButton.textContent =
+        "HINT USED";
+
+    hintButton.disabled =
+        true;
+
+}
+
+
+/* =========================================================
+   TIME UP
+========================================================= */
+
+function timeUp() {
+
+    if (questionFinished) {
+
+        return;
+
+    }
+
+
+    questionFinished = true;
+
+    answer.disabled = true;
+
+    hintButton.style.display =
+        "none";
+
+    nextButton.style.display =
+        "block";
+
+
+    streak = 0;
+
+    streakEl.textContent =
+        "0 🔥";
+
+
+    revealAll();
+
+
+    message.innerHTML =
+        `⏱️ TIME UP!<br>
+         The answer was <strong>${currentCharacter.name}</strong>.`;
+
+    message.className =
+        "message wrong";
+
+}
+
+
+/* =========================================================
+   REVEAL ANSWER
+========================================================= */
+
+function revealAnswer() {
+
+    clearInterval(timer);
+
+    questionFinished = true;
+
+    answer.disabled = true;
+
+    hintButton.style.display =
+        "none";
+
+    nextButton.style.display =
+        "block";
+
+
+    revealAll();
+
+
+    message.innerHTML =
+        `❌ The answer was <strong>${currentCharacter.name}</strong>.`;
+
+    message.className =
+        "message wrong";
+
+}
+
+
+/* =========================================================
+   REVEAL ALL CLUES
+========================================================= */
+
+function revealAll() {
+
+    clueBox2.classList.remove(
+        "locked"
+    );
+
+    clueBox3.classList.remove(
+        "locked"
+    );
+
+}
+
+
+/* =========================================================
+   NEXT QUESTION
+========================================================= */
+
+function nextQuestion() {
+
+    current++;
+
+    /*
+       Restore button text after API error.
+    */
+
+    nextButton.textContent =
+        "NEXT →";
+
+
+    loadQuestion();
+
+}
+
+
+/* =========================================================
+   LIVES
+========================================================= */
+
+function updateLives() {
+
+    let hearts = "";
+
+
+    for(let i = 0; i < 3; i++) {
+
+        if(i < lives) {
+
+            hearts += "❤️";
+
+        }
+
+        else {
+
+            hearts += "🖤";
+
+        }
+
+    }
+
+
+    livesEl.textContent =
+        hearts;
+
+}
+
+
+/* =========================================================
+   FINISH GAME
+========================================================= */
+
+function finishGame() {
+
+    clearInterval(timer);
+
+
+    document.getElementById(
+        "overlay"
+    ).style.display =
+        "flex";
+
+
+    document.getElementById(
+        "finalScore"
+    ).textContent =
+        score;
+
+
+    let rating;
+
+
+    if(score >= 6500) {
+
+        rating =
+            "🏆 ANIME MASTER<br>" +
+            "Exceptional character knowledge.";
+
+    }
+
+    else if(score >= 5000) {
+
+        rating =
+            "🔥 OTAKU ELITE<br>" +
+            "Very strong anime knowledge.";
+
+    }
+
+    else if(score >= 3500) {
+
+        rating =
+            "⚔️ VETERAN<br>" +
+            "You handled most of the difficult rounds.";
+
+    }
+
+    else if(score >= 2000) {
+
+        rating =
+            "🎌 FAN<br>" +
+            "Good knowledge, but the harder characters caused problems.";
+
+    }
+
+    else {
+
+        rating =
+            "📺 CASUAL VIEWER<br>" +
+            "The database has more characters waiting for you.";
+
+    }
+
+
+    document.getElementById(
+        "rating"
+    ).innerHTML =
+        rating;
+
+}
+
+
+/* =========================================================
+   RESTART
+========================================================= */
+
+function restart() {
+
+    document.getElementById(
+        "overlay"
+    ).style.display =
+        "none";
+
+
+    startGame();
+
+}
+
+
+/* =========================================================
+   ENTER KEY
+========================================================= */
+
+answer.addEventListener(
+    "keydown",
+    function(event) {
+
+        if(event.key === "Enter") {
+
+            guess();
+
+        }
+
+    }
+);
+
+
+/* =========================================================
+   START
+========================================================= */
+
+startGame();
+
+</script>
